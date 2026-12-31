@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.10)
 
 if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
   if(DEFINED ENV{VITASDK})
@@ -20,6 +20,13 @@ add_executable(nolockscreen
 
 target_link_libraries(nolockscreen
   taihen_stub
+  SceLibKernel_stub
+  SceKernelThreadMgr_stub
+  SceProcessmgr_stub
+  SceAVConfig_stub
+  SceIofilemgr_stub
+  SceTouch_stub
+  SceCtrl_stub
 )
 
 vita_create_self(nolockscreen.suprx nolockscreen CONFIG exports.yml UNSAFE)

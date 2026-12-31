@@ -17,9 +17,54 @@
 */
 
 #include <psp2/kernel/modulemgr.h>
+#include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
+#include <psp2/avconfig.h>
+#include <psp2/ctrl.h>
+#include <psp2/touch.h>
 #include <taihen.h>
 
+#define BOOT_AWAKE_SECONDS 30
+
 static SceUID hookid = -1;
+static SceUID tick_thid = -1;
+static volatile int tick_stop = 0;
+
+static int user_input(void) {
+  SceCtrlData pad;
+  SceTouchData touch;
+  if (sceCtrlPeekBufferPositive(0, &pad, 1) > 0 && pad.buttons)
+    return 1;
+  if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1) > 0 && touch.reportNum > 0)
+    return 1;
+  return 0;
+}
+
+static int tick_thread(SceSize args, void *argp) {
+  int elapsed_ms = 0;
+  while (!tick_stop && !user_input()) {
+    if (elapsed_ms % 1000 == 0) {
+      sceAVConfigMuteOn();
+      if (elapsed_ms < BOOT_AWAKE_SECONDS * 1000)
+        sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+    }
+    sceKernelDelayThread(100 * 1000);
+    elapsed_ms += 100;
+  }
+
+  int vol = -1;
+  if (sceAVConfigGetSystemVol(&vol) >= 0)
+    sceAVConfigSetSystemVol(vol);
+
+  return sceKernelExitDeleteThread(0);
+}
+
+static void start_tick_thread(void) {
+  tick_thid = sceKernelCreateThread("NoLockScreenTick", tick_thread, 0x10000100, 0x1000, 0, 0, NULL
+  );
+  if (tick_thid >= 0)
+    sceKernelStartThread(tick_thid, 0, NULL);
+}
 
 void _start() __attribute__ ((weak, alias("module_start")));
 int module_start(SceSize args, void *argp) {
@@ -62,10 +107,18 @@ int module_start(SceSize args, void *argp) {
     }
   }
 
+  start_tick_thread();
+
   return SCE_KERNEL_START_SUCCESS;
 }
 
 int module_stop(SceSize args, void *argp) {
+  tick_stop = 1;
+  if (tick_thid >= 0) {
+    SceUInt timeout = 2 * 1000 * 1000; // 2 seconds in microseconds
+    sceKernelWaitThreadEnd(tick_thid, NULL, &timeout);
+  }
+
   if (hookid >= 0)
     taiInjectRelease(hookid);
 
